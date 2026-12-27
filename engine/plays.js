@@ -58,7 +58,8 @@ const SERVED = TIERS.indexOf('Gold');
 export const unserved = ({ does = [] }, equipped) => does.filter(id => PLAY[id].badges.length && !BADGES.some((b, k) => PLAY[id].badges.includes(b.id) && equipped[k] >= SERVED));
 
 // The score cannot see height and lands on 5'9" for about 5% more than a 6'2" body, so point guards start at 6'1".
-const PG_HEIGHT = [73, POSITIONS.PG.height[1]];
+// Centers land on 6'9" for about 1%, so they start at 6'11".
+const SHORTEST = { PG: 73, C: 83 };
 const SPARE = .15; // Unasked badges still count a little, so leftover points go to something useful.
 const BODY_FEEL = .2; // Physicals matter on every play, and at this weight they cost next to no badges.
 export function toQuery(wish) {
@@ -74,7 +75,7 @@ export function toQuery(wish) {
   for (const g of neverStats(wish)) for (const s of g.stats) max[s] = MIN;
   for (const id of keep) prefer[id] = 3;
   for (const id of drop) prefer[id] = 0;
-  return { position, anomalies, prefer, max, stats: more, height: position === 'PG' ? PG_HEIGHT : null, priorities: { Finishing: 0, Shooting: 0, Playmaking: 0, Defense: 0 }, noBronze: true, count: 1 };
+  return { position, anomalies, prefer, max, stats: more, height: SHORTEST[position] ? [SHORTEST[position], POSITIONS[position].height[1]] : null, priorities: { Finishing: 0, Shooting: 0, Playmaking: 0, Defense: 0 }, noBronze: true, count: 1 };
 }
 
 const LIFT_ORDER = ['post', 'pass', 'shoot'];

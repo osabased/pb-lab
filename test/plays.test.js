@@ -28,7 +28,8 @@ test('a specialty out of reach settles for the best tier the body allows', () =>
   assert.equal(r.equipped[badge('high-flyer')], 3);
 });
 
-test('point guards are not shrunk for a few points', () => {
+test('point guards and centers are not shrunk for a few points', () => {
+  assert.ok(findBuild({ position: 'C', does: ['boards', 'post'], star: ['boards'] }, { effort: .1 }).results[0].build.height >= 83);
   assert.ok(findBuild({ position: 'PG', does: ['pass', 'ankles'], star: ['pass'] }, { effort: .1 }).results[0].build.height >= 73);
 });
 
