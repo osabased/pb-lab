@@ -42,6 +42,9 @@ footer { color: var(--dim); font-size: 14px; padding: 0 40px 28px; max-width: 12
 
 .pills { display: flex; flex-wrap: wrap; gap: 10px; }
 .pill.on { border-color: var(--c); color: var(--c); background: none; }
+.pill.no { background: none; border: 2px dashed var(--line); color: #858b8f; }
+.clash { background: var(--panel); border-radius: 20px; padding: 16px 18px; margin-top: 14px; }
+.clash p { color: var(--dim); font-size: 15px; margin: 4px 0 12px; }
 .pill.star, .pill.star:hover:not(:disabled) { background: var(--c); color: #101112; font-weight: 700; }
 .gaps li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; max-width: 580px; }
 .choice { display: flex; gap: 2px; background: var(--panel); border-radius: 24px; padding: 2px; }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BADGES, IDX, TAKEOVERS } from '../engine/data.js';
 import { decode } from '../engine/build.js';
-import { GAPS, PLAYS, findBuild, gapsFor, neverStats, nextLevel, toQuery, unserved } from '../engine/plays.js';
+import { EMPTY, GAPS, PLAYS, findBuild, gapsFor, neverStats, nextLevel, playFits, starFits, swapsFor, toQuery, unserved } from '../engine/plays.js';
 import { AXES, buildName, profile, rankTakeovers } from '../engine/profile.js';
 
 const badge = id => BADGES.findIndex(b => b.id === id), at = (build, changes) => ({ ...build, values: build.values.map((n, i) => changes[Object.keys(IDX).find(k => IDX[k] === i)] ?? n) });
@@ -86,9 +86,9 @@ test('drawing fouls keeps free throws even for someone who never shoots', () => 
   assert.deepEqual([toQuery(wish).max.ft, toQuery(wish).max.tp], [undefined, 25]);
 });
 
-test('plays without a Gold badge are named, whichever of their badges carries them', () => {
+test('plays without a Diamond badge are named, whichever of their badges carries them', () => {
   const worn = tiers => BADGES.map(b => tiers[b.id] ?? 0);
-  assert.deepEqual(unserved({ does: ['steal', 'lock', 'floor'] }, worn({ thief: 2, intimidator: 3 })), ['steal']);
+  assert.deepEqual(unserved({ does: ['steal', 'lock', 'floor'] }, worn({ thief: 3, intimidator: 4 })), ['steal']);
 });
 
 test('filler is never Bronze', () => {
@@ -104,4 +104,28 @@ test('a name only claims what a play or a worn badge backs up', () => {
 test('an impossible wish names the real blocker, not limits the player never set', () => {
   const { reason } = findBuild({ position: 'PG', anomalies: ['None'], does: ['floor', 'steal'], gaps: { shoot: 'never', pass: 'never', post: 'never' }, more: { bl: 99 } }, { effort: .05 });
   assert.match(reason, /Block 99/);
+});
+
+const MINE = { ...EMPTY, does: ['dunk', 'lobs', 'floor', 'putbacks', 'lock', 'block', 'chase', 'boards'], star: ['dunk', 'lock'] };
+
+test('plays that would break the promise do not fit, and dropping the offered swap makes room', () => {
+  assert.ok(playFits({ ...EMPTY, does: ['dunk'] }, 'lobs'));
+  assert.ok(!playFits(MINE, 'post'));
+  const small = { ...EMPTY, does: ['catch', 'pullup', 'bigs'] }, id = PLAYS.map(p => p.id).find(x => !small.does.includes(x) && !playFits(small, x)), [out] = swapsFor(small, id);
+  assert.ok(out.length && playFits({ ...small, does: small.does.filter(x => !out.includes(x)) }, id));
+});
+
+test('a swap drops as few picks as it can', () => {
+  assert.deepEqual(swapsFor({ ...EMPTY, does: ['dunk', 'lock', 'block', 'chase', 'boards'] }, 'catch'), [['dunk', 'lock']]);
+});
+
+test('two specialties only pair up when both reach Amethyst', () => {
+  assert.ok(!starFits({ ...EMPTY, does: ['ankles', 'block'], star: ['ankles'] }, 'block'));
+  assert.ok(starFits({ ...EMPTY, does: ['dunk', 'lock'], star: ['dunk'] }, 'lock'));
+});
+
+test('every play that fits gets Diamond, and specialties Amethyst', () => {
+  const { results: [r] } = findBuild({ ...MINE, position: 'SF', anomalies: ['None'] }, { effort: .08 });
+  assert.deepEqual(unserved(MINE, r.equipped), []);
+  for (const id of ['high-flyer', 'locks']) assert.equal(r.equipped[badge(id)], 5);
 });

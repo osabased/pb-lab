@@ -47,7 +47,7 @@ The score knows badges, must-haves and what `--prefer` names. It does not value 
 
 ## The website
 
-`index.html` asks only how someone plays; position, body and anomaly are results, never questions. A build opened from a link never replaces the player's own draft until they change it, and then the old draft goes to My builds. `finetune.html` is the full slider editor. A link is `index.html#<code>`, with `~<name>` added when the name is not the automatic one. The owner wants it dark, casual and personal, with no drawings of players or hoops.
+`index.html` asks only how someone plays; position, body and anomaly are results, never questions. Every play tapped is promised Diamond and every specialty Amethyst, so plays that no longer fit go dim and tapping one offers a swap; nothing is dropped unless the player agrees. A build opened from a link never replaces the player's own draft until they change it, and then the old draft goes to My builds. `finetune.html` is the full slider editor. A link is `index.html#<code>`, with `~<name>` added when the name is not the automatic one. The owner wants it dark, casual and personal, with no drawings of players or hoops.
 
 Name prefixes such as Egoist are the first matching rule in `PREFIXES` (`engine/profile.js`). Radar parts and names are this site's own idea, not the game's.
 

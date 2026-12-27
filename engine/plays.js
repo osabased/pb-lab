@@ -8,7 +8,7 @@ import { optimize } from './optimize.js';
 export const PLAYS = [
   { id: 'dunk', side: 'offense', group: 'Finishing', label: 'Dunk on people', you: 'You dunk on people', badges: ['high-flyer', 'traffic-finisher'], stats: ['dd', 'vt'] },
   { id: 'lobs', side: 'offense', group: 'Finishing', label: 'Catch lobs', you: 'You catch lobs', badges: ['alley-oop-finisher'], stats: ['vt'] },
-  { id: 'floor', side: 'offense', group: 'Physicals', label: 'Run the floor', you: 'You run the floor', badges: [], stats: ['sp', 'ac'] },
+  { id: 'floor', side: 'offense', group: 'Physicals', label: 'Run the floor', you: 'You run the floor', badges: [], stats: ['sp', 'ac'], least: { sp: 85, ac: 80 } },
   { id: 'layup', side: 'offense', group: 'Finishing', label: 'Drive and lay it up', you: 'You drive for layups', badges: ['perfect-lays', 'relentless-finisher', 'gymnast', 'aerial-assault'], stats: ['dl'] },
   { id: 'putbacks', side: 'offense', group: 'Finishing', label: 'Crash for putbacks', you: 'You crash for putbacks', badges: ['putback-finisher', 'rebound-chaser'], stats: ['rb'] },
   { id: 'catch', side: 'offense', group: 'Shooting', label: 'Shoot threes off the catch', you: 'You shoot off the catch', badges: ['limitless-shooter', 'corner-spot-up', 'catch-and-pop', 'tunnel-vision'], stats: ['tp'] },
@@ -53,13 +53,24 @@ export function neverStats({ does = [], gaps = {}, more = {} }) {
   const felt = does.flatMap(id => PLAY[id].stats);
   return gapsFor(does).filter(g => gaps[g.id] === 'never').map(g => ({ id: g.id, stats: g.never.filter(s => !more[s] && !felt.includes(s)) })).filter(g => g.stats.length);
 }
-// Tapped plays with no badge at Gold or better. Judged by a play's best badge, and plays without badges cannot be judged.
-const SERVED = TIERS.indexOf('Gold');
-export const unserved = ({ does = [] }, equipped) => does.filter(id => PLAY[id].badges.length && !BADGES.some((b, k) => PLAY[id].badges.includes(b.id) && equipped[k] >= SERVED));
+// What every tapped play is promised: its main badge at Diamond, and at Amethyst for a specialty. Dropping that badge waives it.
+const PROMISED = TIERS.indexOf('Diamond'), TOP = TIERS.indexOf('Amethyst');
+export function needs({ does = [], star = [], more = {}, drop = [] }, tierOf = id => star.includes(id) ? TOP : PROMISED) {
+  const badges = {}, stats = { ...more };
+  for (const id of does) {
+    const { badges: [main], least = {} } = PLAY[id];
+    if (main && !drop.includes(main)) badges[main] = Math.max(badges[main] ?? 0, tierOf(id));
+    for (const [s, n] of Object.entries(least)) stats[s] = Math.max(stats[s] ?? 0, n);
+  }
+  return { badges, stats };
+}
+// Tapped plays without a Diamond badge. Judged by a play's best badge, and plays without badges cannot be judged.
+export const unserved = ({ does = [], drop = [] }, equipped) => does.filter(id => PLAY[id].badges.length && !drop.includes(PLAY[id].badges[0]) && !BADGES.some((b, k) => PLAY[id].badges.includes(b.id) && equipped[k] >= PROMISED));
 
 // The score cannot see height and lands on 5'9" for about 5% more than a 6'2" body, so point guards start at 6'1".
 // Centers land on 6'9" for about 1%, so they start at 6'11".
 const SHORTEST = { PG: 73, C: 83 };
+const heightsAt = position => SHORTEST[position] ? [SHORTEST[position], POSITIONS[position].height[1]] : null;
 const SPARE = .15; // Unasked badges still count a little, so leftover points go to something useful.
 const BODY_FEEL = .2; // Physicals matter on every play, and at this weight they cost next to no badges.
 export function toQuery(wish) {
@@ -75,12 +86,12 @@ export function toQuery(wish) {
   for (const g of neverStats(wish)) for (const s of g.stats) max[s] = MIN;
   for (const id of keep) prefer[id] = 3;
   for (const id of drop) prefer[id] = 0;
-  return { position, anomalies, prefer, max, stats: more, height: SHORTEST[position] ? [SHORTEST[position], POSITIONS[position].height[1]] : null, priorities: { Finishing: 0, Shooting: 0, Playmaking: 0, Defense: 0 }, noBronze: true, count: 1 };
+  return { position, anomalies, prefer, max, stats: more, height: heightsAt(position), priorities: { Finishing: 0, Shooting: 0, Playmaking: 0, Defense: 0 }, noBronze: true, count: 1 };
 }
 
 const LIFT_ORDER = ['post', 'pass', 'shoot'];
-function search(wish, badges, effort, probe = false) {
-  const query = { ...toQuery(wish), badges }, out = optimize(query, { effort, probe });
+function search(wish, badges, effort, probe = false, stats = wish.more) {
+  const query = { ...toQuery(wish), badges, stats }, out = optimize(query, { effort, probe });
   if (out.results.length || !Object.keys(query.max).length) return out;
   // The game only takes a full bar, so a body can need points in something the player never does. Give up one "never" before all of them.
   const free = optimize({ ...query, max: {} }, { effort, probe: true });
@@ -93,6 +104,17 @@ function search(wish, badges, effort, probe = false) {
   return optimize({ ...query, max: {} }, { effort, probe });
 }
 const sum = o => Object.values(o).reduce((s, n) => s + n, 0);
+// Keeps the promise to every tapped play, with the specialties as high as they go. No results when this position cannot.
+function promised(wish, effort) {
+  const at = (stars, probe) => { const tierOf = id => stars.includes(id) ? TOP : PROMISED, { badges, stats } = needs(wish, tierOf); return { ...search(wish, badges, effort, probe, stats), level: sum(needs({ ...wish, does: wish.star }, tierOf).badges) }; };
+  const all = at(wish.star);
+  if (all.results.length || !wish.star.length) return all;
+  const least = at([], true);
+  if (!least.results.length) return least;
+  const one = wish.star.length > 1 ? PLAYS.filter(p => wish.star.includes(p.id)).map(p => at([p.id])).filter(o => o.results.length) : [];
+  return one.length ? pickBest(one) : at([]);
+}
+// For answers that cannot all be promised, such as an old draft: whatever scores best.
 function best(wish, effort) {
   const main = PLAYS.filter(p => wish.star.includes(p.id)).map(p => p.badges[0]).filter((id, i, all) => id && all.indexOf(id) === i && !wish.drop.includes(id)), top = Object.fromEntries(main.map(id => [id, 5]));
   if (!main.length) return { ...search(wish, {}, effort), level: 0 };
@@ -129,9 +151,12 @@ export const anomalySets = ({ position, anomalies }) => anomalies ? [anomalies] 
 // One answer per position, with and without an anomaly, for pickBest.
 export function candidates(asked, { effort = 1 } = {}) {
   const wish = { ...EMPTY, ...asked };
-  return positionsFor(wish).flatMap(position => anomalySets({ ...wish, position }).map(anomalies => best({ ...wish, position, anomalies }, effort)));
+  return positionsFor(wish).flatMap(position => anomalySets({ ...wish, position }).map(anomalies => (wish.loose ? best : promised)({ ...wish, position, anomalies }, effort)));
 }
-export const findBuild = (wish, options) => pickBest(candidates(wish, options));
+export function findBuild(wish, options) {
+  const out = pickBest(candidates(wish, options));
+  return out.results.length || wish.loose ? out : pickBest(candidates({ ...wish, loose: true }, options));
+}
 
 // The next value worth asking for: the next badge tier this stat feeds, or a visible step up. Null at the top.
 export function nextLevel(id, now) {
@@ -143,3 +168,43 @@ export function nextLevel(id, now) {
 
 // Without the player's own answers (a shared link), what the build already wears says how it plays.
 export const wishFrom = build => ({ ...EMPTY, keep: BADGES.filter((_, k) => build.equipped?.[k] >= TIERS.indexOf('Gold')).map(b => b.id) });
+
+// ---------- which plays go together ----------
+const FIT_EFFORT = .03;
+const within = (a, b) => ['badges', 'stats'].every(k => Object.entries(a[k]).every(([id, n]) => (b[k][id] ?? 0) >= n));
+const possible = [], impossible = [];
+let lucky = Object.keys(POSITIONS);
+// Whether some body can have all of it at once. Anything easier than a known yes is a yes, and anything harder than a known no is a no.
+export function canHave(need, effort = FIT_EFFORT) {
+  if (possible.some(x => within(need, x))) return true;
+  if (impossible.some(x => within(x, need))) return false;
+  const at = lucky.find(position => optimize({ position, anomalies: POSITIONS[position].anomalies, height: heightsAt(position), ...need, count: 1 }, { effort, probe: true }).results.length);
+  if (at) lucky = [at, ...lucky.filter(p => p !== at)];
+  (at ? possible : impossible).push(need);
+  return !!at;
+}
+
+// Specialties are held at Amethyst only while that is still possible.
+const goal = (wish, can) => can(needs(wish)) ? id => wish.star.includes(id) ? TOP : PROMISED : () => PROMISED;
+const without = (xs, id) => xs.filter(x => x !== id);
+const plus = (wish, id) => ({ ...wish, does: [...without(wish.does, id), id] });
+export const starred = (wish, id) => ({ ...wish, star: [...without(wish.star, id), id].slice(-2) });
+
+export const fitsNow = (wish, can = canHave) => can(needs(wish, () => PROMISED));
+export const playFits = (wish, id, can = canHave) => can(needs(plus(wish, id), goal(wish, can)));
+export const starFits = (wish, id, can = canHave) => can(needs(starred(wish, id)));
+const MAX_WAYS = 60; // Drafts from before plays went dim can hold every play, and trying every mix of those takes minutes.
+const combos = (xs, n) => n ? xs.flatMap((x, i) => combos(xs.slice(i + 1), n - 1).map(rest => [x, ...rest])) : [[]];
+// Up to three ways to make room for a play, each dropping as few picks as possible, with specialties kept where they can be.
+export function swapsFor(wish, id, can = canHave) {
+  const next = plus(wish, id), tierOf = goal(wish, can), old = without(wish.does, id), fits = out => can(needs({ ...next, does: next.does.filter(x => !out.includes(x)) }, tierOf));
+  if (!fits(old)) return [];
+  const clash = old.filter(x => !fits(without(old, x))), rest = old.filter(x => !clash.includes(x)), stars = out => out.filter(x => wish.star.includes(x)).length;
+  for (let n = 0, ways = 1; n <= rest.length && ways <= MAX_WAYS; n++, ways = ways * (rest.length - n + 1) / n) {
+    const found = combos(rest, n).map(more => old.filter(x => clash.includes(x) || more.includes(x))).filter(fits);
+    if (found.length) return found.sort((a, b) => stars(a) - stars(b)).slice(0, 3);
+  }
+  const kept = [];
+  for (const x of rest.sort((a, b) => stars([b]) - stars([a]))) if (fits(old.filter(y => y !== x && !kept.includes(y)))) kept.push(x);
+  return [old.filter(x => !kept.includes(x))];
+}

@@ -5,14 +5,14 @@ import { barFill, budget, spend } from '../engine/cost.js';
 import { BADGE_EFFECTS, TAKEOVER_EFFECTS } from '../engine/effects.js';
 import { NOTHING, loadout } from '../engine/loadout.js';
 import { atCap, describe, diffTiers } from '../engine/optimize.js';
-import { EMPTY, GAPS, MORE, PLAY, PLAYS, gapsFor, neverStats, nextLevel, pickBest, unserved, positionsFor, reasons, wishFrom } from '../engine/plays.js';
+import { EMPTY, GAPS, MORE, PLAY, PLAYS, gapsFor, neverStats, nextLevel, pickBest, starred, unserved, positionsFor, reasons, wishFrom } from '../engine/plays.js';
 import { buildName, profile, rankTakeovers } from '../engine/profile.js';
 import { ratingWeight } from '../engine/ratings.js';
 import { GROUPS, open } from './logic.js';
 import { $, badgeById, h, reqText } from './ui.js';
 import { radar } from './radar.js';
 
-const QUICK = .08, NAME_MAX = 40, MAX_STARS = 2;
+const QUICK = .08, NAME_MAX = 40;
 const store = { get: (k, or) => { try { return JSON.parse(localStorage.getItem(`pblab.${k}`)) ?? or; } catch { return or; } }, set: (k, v) => { try { localStorage.setItem(`pblab.${k}`, JSON.stringify(v)); return true; } catch { return false; } } };
 // `own` is false while looking at a build that is not the player's draft, and then nothing is saved over the draft.
 const blank = () => ({ wish: structuredClone(EMPTY), build: null, name: null, own: true, lowered: false });
@@ -102,9 +102,53 @@ function refresh() {
     render(); save();
   };
   // A short look at every position, then a full search at the one that won, to stay quick on phones.
-  if (busy) waiting = setTimeout(() => main.start(state.wish, QUICK, got, err => err || !found ? end(err) : main.start({ ...state.wish, ...sameBody(state.build) }, 1, got, end)), 120);
+  const run = loose => main.start({ ...state.wish, loose }, QUICK, got, err => err || (!found && loose) ? end(err) : !found ? run(true) : main.start({ ...state.wish, ...sameBody(state.build), loose }, 1, got, end));
+  if (busy) waiting = setTimeout(run, 120, false);
 }
 const settle = () => { clearTimeout(waiting); main.cancel(); busy = false; };
+
+// ---------- which plays still fit ----------
+const dim = { play: new Set(), star: new Set() }; // Plays that no longer fit, and ones that cannot be a specialty.
+let taps = [], clash = null, fitJob = 0, fitKey = '', fitters = null;
+const askSwap = (kind, id) => { clash = { kind, id }; fitters?.[0].postMessage({ swap: { kind, id }, wish: state.wish }); render(); $('clash')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+function onFit({ data }) {
+  if (data.swap) {
+    if (clash?.id !== data.swap.id || clash.kind !== data.swap.kind) return;
+    // Untapping something else may have made room since it went dim.
+    if (data.fits) { dim[clash.kind].delete(clash.id); clash = null; render(); return document.querySelector(`[data-key="${data.swap.kind}-${data.swap.id}"]`)?.click(); }
+    Object.assign(clash, data); render(); return $('clash')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  if (data.job !== fitJob) return;
+  if (data.bounced) {
+    const { out, does, star } = data.bounced;
+    taps = [];
+    if (!out.length) return;
+    for (const { kind, id } of out) dim[kind].add(id);
+    state.wish = { ...state.wish, does, star };
+    refresh();
+    return askSwap(out.at(-1).kind, out.at(-1).id);
+  }
+  dim[data.kind][data.ok ? 'delete' : 'add'](data.id);
+  const pill = document.querySelector(`[data-key="${data.kind}-${data.id}"]`);
+  if (pill && !pill.classList.contains(data.kind === 'play' ? 'on' : 'star')) shade(pill, data.kind, data.id);
+}
+const shade = (pill, kind, id) => {
+  const no = dim[kind].has(id);
+  pill.classList.toggle('no', no);
+  if (no) pill.setAttribute('aria-label', kind === 'play' ? `${PLAY[id].label}, doesn't fit with your picks` : `${PLAY[id].label}, can't reach Amethyst with your picks`); else pill.removeAttribute('aria-label');
+  return pill;
+};
+function checkFit() {
+  const { does, star, more, drop } = state.wish, now = JSON.stringify([does, star, more, drop]);
+  if (now === fitKey) return;
+  fitKey = now; fitJob++; clash = null;
+  does.forEach(id => dim.play.delete(id)); star.forEach(id => dim.star.delete(id));
+  if (!does.length) { dim.play.clear(); dim.star.clear(); taps = []; }
+  fitters ??= Array.from({ length: Math.max(1, Math.min(3, (navigator.hardwareConcurrency ?? 2) >> 1)) }, () => { const w = new Worker(new URL('./fit-worker.js', import.meta.url), { type: 'module' }); w.onmessage = onFit; return w; });
+  // Each worker keeps the same plays, because it remembers what it already ruled out.
+  const share = i => ({ plays: PLAYS.filter((p, k) => k % fitters.length === i && !does.includes(p.id)).map(p => p.id), stars: PLAYS.filter((p, k) => k % fitters.length === i && does.includes(p.id) && !star.includes(p.id)).map(p => p.id) });
+  fitters.forEach((w, i) => w.postMessage({ job: fitJob, wish: state.wish, taps: i ? [] : taps, ...(does.length ? share(i) : {}) }));
+}
 
 // ---------- acting, with undo ----------
 let toastTimer;
@@ -116,7 +160,7 @@ function toast(text, undo) {
 function act(text, change) {
   const before = structuredClone(state), from = location.hash, wasBusy = busy, draft = store.get('player', null);
   change();
-  const undo = () => { settle(); state = structuredClone(before); trade = gone = rowNote = problem = null; $('toast').replaceChildren(); if (draft) store.set('player', draft); save(); if (wasBusy) refresh(); if (location.hash !== from) location.hash = from || 'play'; else render(); };
+  const undo = () => { settle(); taps = []; clash = null; state = structuredClone(before); trade = gone = rowNote = problem = null; $('toast').replaceChildren(); if (draft) store.set('player', draft); save(); if (wasBusy) refresh(); if (location.hash !== from) location.hash = from || 'play'; else render(); };
   if (text) toast(text, undo);
   return undo;
 }
@@ -154,31 +198,57 @@ function panel(...rest) {
 const dock = (label, onclick) => h('div', { class: 'dock' }, h('button', key('peek', { class: 'peek', onclick: () => $('panel').scrollIntoView({ behavior: 'smooth' }) }), h('b', {}, state.build ? title() : busy ? 'Working it out' : 'Tap what you do'), h('span', {}, state.build ? list(topBadges(state.build, 2).map(([x]) => x.name)) : 'Your build shows up here')), h('button', key('dock', { class: 'go', disabled: !state.build || (view === 'tune' && busy), onclick }), label));
 
 // ---------- step 1: how you play ----------
+function clashBox(set) {
+  const { kind, id, options, alone } = clash, w = state.wish, name = PLAY[id].label, names = ids => list(ids.map(x => PLAY[x].label)), b = (k, t, onclick) => h('button', key(`clash-${k}`, { onclick }), t);
+  const no = b('no', 'Never mind', () => { clash = null; render(); document.querySelector(`[data-key="${kind}-${id}"]`)?.focus({ preventScroll: true }); });
+  const say = (title, text, ...buttons) => h('div', { class: 'clash', id: 'clash', role: 'status' }, h('b', {}, title), text && h('p', {}, text), h('div', { class: 'pills' }, buttons, no));
+  if (kind === 'play') {
+    const title = `${name} doesn't fit with everything you picked.`;
+    if (!options) return say(title, 'Checking what you could swap.');
+    if (!options.length) return say(title, asked().length ? `You also asked for ${list(asked().map(([, t]) => t))}. Remove that to make room.` : 'Untap something to make room.');
+    return say(title, 'Swap something out to make room:', options.map(out => b(out.join('-'), `Drop ${names(out)}`, () => set({ does: [...w.does.filter(x => !out.includes(x)), id], star: w.star.filter(x => !out.includes(x)), drop: w.drop.filter(x => !PLAY[id].badges.includes(x)) }, `${name} is in, ${names(out)} ${out.length > 1 ? 'are' : 'is'} out.`))));
+  }
+  const pair = starred(w, id).star, other = pair.filter(x => x !== id);
+  if (alone == null) return say(`${name} can't reach Amethyst with your other picks.`, 'Checking why.');
+  if (alone) return say(`${names([...other, id])} can't both be Amethyst with your other picks.`, 'Pick one, or keep both and one of them stops at Diamond.', b('one', `Just ${name}`, () => set({ star: [id] })), b('both', 'Keep both', () => set({ star: pair })));
+  return say(`${name} stops at Diamond with your other picks.`, 'Untap something to get it to Amethyst.', b('both', 'Make it my thing anyway', () => set({ star: pair })));
+}
 function playView() {
   const w = state.wish, toggle = (xs, id) => xs.includes(id) ? xs.filter(x => x !== id) : [...xs, id];
-  const set = change => {
+  const set = (change, said) => {
+    clash = null;
     // A build that came from a link has no plays behind it, so there is nothing to search again.
     if (!w.does.length && !(change.does ?? []).length) { state.wish = { ...w, ...change }; save(); return render(); }
     const next = { ...w, ...change }, redo = () => { state.wish = next.does.length ? next : structuredClone(EMPTY); };
-    if (state.lowered) act('Your build was redone, so the badges you lowered are back up.', redo); else redo();
+    if (said || state.lowered) act(said ?? 'Your build was redone, so the badges you lowered are back up.', redo); else redo();
     refresh();
   };
   // The newest answer wins: picking a play brings back badges dropped earlier, and starring it brings back its main one.
   const allow = ids => w.drop.filter(id => !ids.includes(id));
-  const play = p => pick(`play-${p.id}`, w.does.includes(p.id), `pill ${p.group}`, p.label, () => { const does = toggle(w.does, p.id); set({ does, star: w.star.filter(id => does.includes(id)), drop: does.includes(p.id) ? allow(p.badges) : w.drop }); });
-  const star = id => { const on = w.star.includes(id), p = PLAY[id]; return h('button', key(`star-${id}`, { class: `pill ${p.group}${on ? ' star' : ''}`, 'aria-pressed': String(on), onclick: () => set({ star: on ? w.star.filter(x => x !== id) : [...w.star, id].slice(-MAX_STARS), drop: on ? w.drop : allow(p.badges.slice(0, 1)) }) }), on ? `★ ${p.label}` : p.label); };
+  const play = p => shade(pick(`play-${p.id}`, w.does.includes(p.id), `pill ${p.group}`, p.label, () => {
+    const on = w.does.includes(p.id), does = toggle(w.does, p.id);
+    if (!on && dim.play.has(p.id)) return askSwap('play', p.id);
+    taps = on ? taps.filter(t => t.id !== p.id) : [...taps, { kind: 'play', id: p.id }];
+    set({ does, star: w.star.filter(id => does.includes(id)), drop: does.includes(p.id) ? allow(p.badges) : w.drop });
+  }), 'play', p.id);
+  const star = id => { const on = w.star.includes(id), p = PLAY[id]; const el = h('button', key(`star-${id}`, { class: `pill ${p.group}${on ? ' star' : ''}`, 'aria-pressed': String(on), onclick: () => {
+    if (!on && dim.star.has(id)) return askSwap('star', id);
+    taps = on ? taps.filter(t => t.kind !== 'star' || t.id !== id) : [...taps, { kind: 'star', id, was: w.star }];
+    set(on ? { star: w.star.filter(x => x !== id) } : { star: starred(w, id).star, drop: allow(p.badges.slice(0, 1)) });
+  } }), on ? `★ ${p.label}` : p.label); return on ? el : shade(el, 'star', id); };
+  const box = where => clash && (clash.kind === 'star' ? 'star' : PLAY[clash.id].side) === where && clashBox(set);
   const gaps = gapsFor(w.does), low = state.build ? profile(state.build).filter(a => a.value <= 40).map(a => a.name.toLowerCase()) : [];
   const missed = state.build && !busy ? unserved(w, state.build.equipped).map(id => PLAY[id].label) : [], forced = state.build && !busy ? overNever() : null;
   const extras = [...asked().map(([id, t]) => [`more-${id}`, t, () => { const { [id]: _, ...more } = w.more; set({ more }); }]), ...w.drop.map(id => [`dropped-${id}`, `No ${badgeById[id].name}`, () => set({ drop: allow([id]) })])];
   return [h('div', { class: 'split' }, h('div', {},
-    h('h1', {}, 'What do you do out there?'), h('p', { class: 'sub' }, 'Tap everything you do. Your build changes as you go.'),
-    h('h2', {}, 'On offense'), h('div', { class: 'pills' }, PLAYS.filter(p => p.side === 'offense').map(play)),
-    h('h2', {}, 'On defense'), h('div', { class: 'pills' }, PLAYS.filter(p => p.side === 'defense').map(play)),
-    w.does.length > 1 && [h('h2', {}, 'Which one or two are your thing?'), h('div', { class: 'pills' }, w.does.map(star))],
+    h('h1', {}, 'What do you do out there?'), h('p', { class: 'sub' }, 'Tap what you do. Everything you tap ends up great, so plays that no longer fit go dim.'),
+    h('h2', {}, 'On offense'), h('div', { class: 'pills' }, PLAYS.filter(p => p.side === 'offense').map(play)), box('offense'),
+    h('h2', {}, 'On defense'), h('div', { class: 'pills' }, PLAYS.filter(p => p.side === 'defense').map(play)), box('defense'),
+    w.does.length > 1 && [h('h2', {}, 'Which one or two are your thing?'), h('div', { class: 'pills' }, w.does.map(star)), box('star')],
     (w.star.length > 0 || w.does.length > 3) && gaps.length > 0 && [h('h2', {}, "You didn't mention these. Do you…"), h('ul', { class: 'gaps' }, gaps.map(g => h('li', {}, h('span', {}, `${g.label}?`), choice(`gap-${g.id}`, g.label, [['yes', 'Yes'], ['sometimes', 'Sometimes'], ['never', 'Never']], w.gaps[g.id], v => set({ gaps: { ...w.gaps, [g.id]: v } })))))],
     extras.length > 0 && [h('h2', {}, 'You also asked for'), h('div', { class: 'pills' }, extras.map(([k, t, off]) => h('button', key(k, { class: 'pill', 'aria-label': `Remove: ${t}`, onclick: off }), `${t} ×`)))]),
   panel(state.build && [h('h3', {}, 'Best badges'), h('div', { class: 'best' }, topBadges(state.build, 6).map(([x, t]) => h('span', { class: `t${t}`, title: `${TIERS[t]}. ${BADGE_EFFECTS[x.id] ?? ''}` }, x.name))),
-    missed.length ? h('p', { class: 'low' }, h('b', {}, "Didn't fit: "), `${list(missed)}.`) : null, forced,
+    missed.length ? h('p', { class: 'low' }, h('b', {}, "Not at Diamond: "), `${list(missed)}.`) : null, forced,
     low.length ? h('p', { class: 'low' }, h('b', {}, 'Low to pay for it: '), `${list(low)}.`) : null, h('button', key('next', { class: 'go', onclick: go('tune') }), 'Make it mine')])),
   dock('Next', go('tune'))];
 }
@@ -224,7 +294,7 @@ function ask(id, label) {
     if (err) mine.reason = err;
     render();
   });
-  look({ ...wish, ...sameBody(b) }, () => look(wish));
+  look({ ...wish, ...sameBody(b) }, () => look(wish, () => look({ ...wish, ...sameBody(b), loose: true }, () => look({ ...wish, loose: true }))));
 }
 function tradeBox() {
   if (!trade) return null;
@@ -232,12 +302,14 @@ function tradeBox() {
   if (!trade.r) return h('div', { class: 'trade', role: 'status' }, 'Checking what it costs.');
   const { id } = trade, a = state.build, b = { ...trade.r.build, equipped: trade.r.equipped }, moves = ATTRS.map((x, i) => ({ name: x.name, id: x.id, from: a.values[i], to: b.values[i], d: b.values[i] - a.values[i] })).filter(m => Math.abs(m.d) >= 3 || (m.id === trade.id && m.d));
   const asked = m => m.id === trade.id ? 1000 : 0, line = (m, c) => h('p', { class: c }, `${m.name} ${m.from} to ${m.to}`);
+  const already = unserved(state.wish, a.equipped), under = unserved(trade.wish, b.equipped).filter(x => !already.includes(x)).map(x => PLAY[x].label);
   const { gained, lost } = diffTiers(a.equipped, b.equipped), named = xs => xs.sort((x, y) => Math.abs(y.to - y.from) - Math.abs(x.to - x.from)).slice(0, 3).map(x => `${badgeById[x.id].name} ${x.to ? TIERS[x.to] : 'gone'}`);
   const why = reasons(state.wish), mine = xs => { const own = xs.filter(x => why[x.id] || state.wish.keep.includes(x.id)); return own.length ? own : xs; };
   return h('div', { class: 'trade', role: 'status' }, h('b', {}, `Here's the trade`),
     [['Position', POSITIONS[a.position].name, POSITIONS[b.position].name], ['Height', fmtHeight(a.height), fmtHeight(b.height)], ['Wingspan', fmtHeight(a.wingspan), fmtHeight(b.wingspan)], ['Weight', `${a.weight} lb`, `${b.weight} lb`], ['Body type', a.body, b.body], ['Anomaly', a.anomaly, b.anomaly]].filter(([, from, to]) => from !== to).map(([t, from, to]) => h('p', {}, `${t} ${from} to ${to}`)),
     moves.filter(m => m.d > 0).sort((x, y) => asked(y) + y.d - asked(x) - x.d).slice(0, 4).map(m => line(m, 'gain')), gained.length ? h('p', { class: 'gain' }, `Badges: ${named(mine(gained)).join(', ')}`) : null,
     moves.filter(m => m.d < 0).sort((x, y) => x.d - y.d).slice(0, 4).map(m => line(m, 'loss')), lost.length ? h('p', { class: 'loss' }, `Badges: ${named(mine(lost)).join(', ')}`) : null,
+    under.length ? h('p', { class: 'loss' }, `No longer at Diamond: ${list(under)}`) : null,
     h('div', { class: 'pair' }, h('button', key('trade-yes', { onclick: () => { act('Done.', () => { take(trade.r); state.wish = trade.wish; trade = gone = rowNote = null; }); save(); render(); document.querySelector(`[data-key="more-${id}"]`)?.focus({ preventScroll: true }); } }), 'Do it'), h('button', key('trade-no', { onclick: () => { trade = null; render(); } }), 'Keep mine')));
 }
 function tuneView() {
@@ -315,6 +387,7 @@ const VIEWS = { play: playView, tune: tuneView, build: buildView, builds: builds
 function render() {
   if ((view === 'tune' || view === 'build') && !state.build) { view = 'play'; history.replaceState(null, '', '#play'); }
   const old = document.activeElement, id = old?.dataset?.key, caret = old?.matches?.('textarea') ? [old.value, old.selectionStart, old.selectionEnd] : null;
+  if (view === 'play') checkFit();
   $('main').replaceChildren(...VIEWS[view]().flat(9).filter(Boolean));
   document.title = `${view === 'build' ? title() : { play: 'How you play', tune: 'Make it yours', builds: 'My builds' }[view]}: PB Lab`;
   const again = id && document.querySelector(`[data-key="${CSS.escape(id)}"]`);
