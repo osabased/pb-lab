@@ -3,62 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PB Lab: Practical Basketball build optimizer</title>
-<meta name="description" content="Plan builds for every Practical Basketball position: caps, badges, takeovers and an optimizer.">
+<title>PB Lab: make your Practical Basketball build</title>
+<meta name="description" content="Say how you play and get a finished Practical Basketball build that fits you.">
 <meta name="theme-color" content="#121314">
 <link rel="icon" href="site/icon.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="site/style.css">
-<script type="module" src="site/app.js"></script>
+<link rel="preload" href="site/fonts/montserrat.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site/home.css">
+<script type="module" src="site/home.js"></script>
 </head>
 <body>
-<header id="head">
-  <h1>PB Lab</h1>
-  <nav aria-label="Sections" id="nav">
-    <button data-go="body">Body</button><button data-go="stats">Stats</button><button data-go="badges">Badges</button><button data-go="loadout">Loadout</button><button data-go="optimizer">Optimizer</button><button data-go="compare">Compare</button><button data-go="best">Best</button>
-  </nav>
-  <div id="actions">
-    <button id="undo" title="Undo (Ctrl+Z)">Undo</button><button id="redo" title="Redo (Ctrl+Y)">Redo</button><button id="pin">Pin</button><button id="share">Copy link</button>
-  </div>
-  <div id="meter">
-    <div id="bar" role="img"><div id="segs"></div><i id="ghost"></i></div>
-    <p id="bar-text"></p>
-    <p id="points-text"></p>
-  </div>
-  <p id="strip"></p>
-  <p id="live" class="sr" aria-live="polite"></p>
-</header>
-<main>
-  <div id="editor">
-    <section id="body" aria-labelledby="h-body"><h2 id="h-body">Body</h2><div id="body-controls"></div></section>
-    <section id="stats" aria-labelledby="h-stats">
-      <div class="title"><h2 id="h-stats">Stats</h2><button id="reset">Reset to 25</button></div>
-      <div id="stat-rows"></div>
-    </section>
-    <section id="badges" aria-labelledby="h-badges">
-      <h2 id="h-badges">Badges</h2>
-      <p class="note" id="points-note"></p>
-      <div id="badge-rows"></div>
-      <div id="loadout"></div>
-      <h2>Takeovers</h2>
-      <div id="takeover-rows"></div>
-    </section>
-  </div>
-  <section id="optimizer" aria-labelledby="h-opt">
-    <h2 id="h-opt">Optimizer</h2>
-    <p class="note">Pick what the build must have. The optimizer fills in the stats and searches every allowed body for the position above.</p>
-    <form id="query"></form>
-    <div id="results"></div>
-  </section>
-  <section id="compare" aria-labelledby="h-cmp"><h2 id="h-cmp">Compare</h2><div id="compare-body"></div></section>
-  <section id="best" aria-labelledby="h-best"><h2 id="h-best">Best builds</h2><div id="best-body"></div></section>
-</main>
-<footer>
-  <p id="estimate-note"></p>
-  <p>Fan-made. Not affiliated with Practical's Games or Roblox.</p>
-</footer>
+<header><a class="logo" href="#play">PB Lab</a><nav aria-label="Main"><button id="over">Start over</button><a href="#builds">My builds</a></nav></header>
+<main id="main"></main>
+<div id="toast" role="status"></div>
+<footer>Fan-made. Not affiliated with Practical's Games or Roblox.</footer>
 <noscript>PB Lab needs JavaScript.</noscript>
 </body>
 </html>

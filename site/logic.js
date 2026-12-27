@@ -1,4 +1,4 @@
-import { ATTRS, BADGES, BODIES, LINKS, POSITIONS, TAKEOVERS } from '../engine/data.js';
+import { ATTRS, BADGES, BODIES, LINKS, POSITIONS, TAKEOVERS, badgeLimits } from '../engine/data.js';
 import { MIN, applyLinks, attrCost, badgePoints, badgeTiers, badgeTotal, decode, encode, takeovers } from '../engine/build.js';
 import { caps } from '../engine/caps.js';
 import { NOTHING } from '../engine/loadout.js';
@@ -11,7 +11,7 @@ export function derive(build) {
   const key = encode(build);
   if (memo.has(key)) return memo.get(key);
   if (memo.size > 200) memo.clear();
-  const tiers = badgeTiers(build.values);
+  const tiers = badgeTiers(build.values, build);
   const d = {
     caps: caps(build), tiers, total: badgeTotal(tiers), points: badgePoints(build.position, tiers),
     bar: barFill(build, build.values), spent: spend(build.values), budget: budget(build), fits: fits(build, build.values), takeovers: takeovers(build.position, build.values).map(t => t.id),
@@ -61,6 +61,10 @@ export function plan(build, routes) {
   return best ?? { why: blocked.bad.map(x => `${ATTRS[x.i].name} ${x.need} (cap ${x.cap})`).join(' and ') };
 }
 
+export function planBadge(build, badge, tier) {
+  return tier > (badgeLimits(build)?.[badge.id] ?? 5) ? { why: `a body without the ${build.anomaly} anomaly` } : plan(build, badge.tiers[tier - 1]);
+}
+
 const STEPS = ATTRS.map((_, i) => [...new Set([...BADGES.flatMap(b => b.tiers.flat()), ...TAKEOVERS.flatMap(t => t.routes)]
   .flatMap(r => r.filter(([j]) => j === i).map(([, n]) => n)))].sort((a, b) => a - b));
 
@@ -70,7 +74,7 @@ export function nextStep(build, i) {
     if (n <= v[i] || n > now.caps[i]) continue;
     const { values } = setStat(v, i, n, now.caps);
     if (values[i] < n) return null;
-    if (badgeTiers(values).some((t, k) => t > now.tiers[k]) || takeovers(build.position, values).length > now.takeovers.length) return { n, values };
+    if (badgeTiers(values, build).some((t, k) => t > now.tiers[k]) || takeovers(build.position, values).length > now.takeovers.length) return { n, values };
   }
   return null;
 }

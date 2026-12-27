@@ -1,11 +1,12 @@
-import { ATTRS, BADGES, TAKEOVERS, LINKS, POINT_SHARE, TIER_POINTS } from './data.js';
+import { ATTRS, BADGES, TAKEOVERS, LINKS, POINT_SHARE, TIER_POINTS, badgeLimits } from './data.js';
 
 export const MIN = 25;
 export const attrCost = v => Math.min(v, 89) - MIN + 3 * Math.max(0, v - 89);
 export const meets = (v, route) => { for (const [i, n] of route) if (v[i] < n) return false; return true; };
 
-export function badgeTiers(v) {
-  return BADGES.map(b => { for (let t = 5; t > 0; t--) if (b.tiers[t - 1].some(r => meets(v, r))) return t; return 0; });
+export function badgeTiers(v, body) {
+  const limits = badgeLimits(body);
+  return BADGES.map(b => { for (let t = limits?.[b.id] ?? 5; t > 0; t--) if (b.tiers[t - 1].some(r => meets(v, r))) return t; return 0; });
 }
 export const badgeTotal = tiers => tiers.reduce((s, t) => s + TIER_POINTS[t], 0);
 export const badgePoints = (position, tiers) => Math.floor(badgeTotal(tiers) * POINT_SHARE[position] + 1e-9);

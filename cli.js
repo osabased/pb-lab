@@ -102,7 +102,7 @@ function buildQuery(o) {
     try { text = readFileSync(o.query === '-' ? 0 : o.query, 'utf8'); } catch (e) { fail(`Cannot read the query: ${e.message}`); }
     try { q = JSON.parse(text.replace(/^\uFEFF/, '')); } catch (e) { fail(`The query is not valid JSON: ${e.message}`); }
     if (!q || typeof q !== 'object' || Array.isArray(q)) fail('The query must be a JSON object');
-    const known = ['position', 'anomalies', 'height', 'wingspan', 'weight', 'bodies', 'badges', 'takeovers', 'stats', 'max', 'priorities', 'prefer', 'count'];
+    const known = ['position', 'anomalies', 'height', 'wingspan', 'weight', 'bodies', 'badges', 'takeovers', 'stats', 'max', 'priorities', 'prefer', 'noBronze', 'count'];
     const odd = Object.keys(q).filter(k => !known.includes(k));
     if (odd.length) fail(`Unknown query field ${odd.join(', ')}. Available: ${known.join(', ')}`);
   }

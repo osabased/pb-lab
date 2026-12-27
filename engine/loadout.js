@@ -7,7 +7,7 @@ export const NOTHING = BADGES.map(() => 0);
 const rank = id => BADGE_EFFECTS[id] ? ratingWeight(id) : 0;
 
 export function loadout(build) {
-  const equipped = build.equipped ?? NOTHING, tiers = badgeTiers(build.values), points = badgePoints(build.position, tiers), used = badgeTotal(equipped), free = points - used;
+  const equipped = build.equipped ?? NOTHING, tiers = badgeTiers(build.values, build), points = badgePoints(build.position, tiers), used = badgeTotal(equipped), free = points - used;
   const problems = BADGES.flatMap((b, k) => equipped[k] > tiers[k] ? [`${b.name} ${TIERS[equipped[k]]} is equipped but ${tiers[k] ? `only ${TIERS[tiers[k]]} is` : 'not'} unlocked`] : []);
   if (free < 0) problems.push(`the equipped badges cost ${used} points, but this build has ${points}`);
   const buys = BADGES.flatMap((b, k) => {

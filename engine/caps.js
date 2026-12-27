@@ -7,15 +7,22 @@ const lookup = b => measured[b.position]?.get(key(b.height, b.wingspan, b.weight
 
 export const isMeasured = b => !!lookup(b);
 
+const FLAGS = Object.fromEntries(Object.keys(POSITIONS).map(p => [p, new Map()]));
+const VARIES = Object.fromEntries(Object.entries(COEF).map(([p, rows]) => [p, rows.map(c => c.some((k, j) => j && Math.abs(k) > 1e-6))]));
+// Limits and body-type terms are the same for every size, so they are worked out once per body type, anomaly and height.
+function fixed(b) {
+  const id = `${b.body}+${b.anomaly}+${b.height}`, seen = FLAGS[b.position].get(id);
+  if (seen) return seen;
+  const top = CEILING[b.position], pair = `${b.body}+${b.anomaly}`;
+  const out = { on: TERMS.map(t => +[b.body, b.anomaly, pair].includes(t)), limit: ATTRS.map(({ id }) => Math.min(top[id] ?? 99, ...[b.anomaly, pair, b.height].map(k => top[k]?.[id] ?? 99))) };
+  FLAGS[b.position].set(id, out);
+  return out;
+}
 function predict(b, margin) {
-  const o = ORIGIN[b.position];
+  const o = ORIGIN[b.position], { on, limit } = fixed(b), varies = VARIES[b.position];
   const size = [b.height - o.height, b.wingspan - o.wingspan, (b.weight - o.weight) / 5], onDefense = +(b.anomaly === 'Defense');
-  const x = [1, ...size, ...TERMS.map(t => +[b.body, b.anomaly, `${b.body}+${b.anomaly}`].includes(t)), onDefense * size[2], onDefense * size[0], onDefense * size[1], +(b.anomaly === 'None' && b.body !== 'Narrow' && b.height >= TALL[b.position]), (b.anomaly === 'Shooting') * size[0]];
-  const top = CEILING[b.position], limit = id => Math.min(top[id] ?? 99, ...[b.anomaly, `${b.body}+${b.anomaly}`, b.height].map(k => top[k]?.[id] ?? 99));
-  return COEF[b.position].map((c, i) => {
-    const varies = c.some((k, j) => j && Math.abs(k) > 1e-6);
-    return Math.max(25, Math.min(limit(ATTRS[i].id), Math.round(c.reduce((s, k, j) => s + k * x[j], 0)) - (varies ? margin : 0)));
-  });
+  const x = [1, ...size, ...on, onDefense * size[2], onDefense * size[0], onDefense * size[1], +(b.anomaly === 'None' && b.body !== 'Narrow' && b.height >= TALL[b.position]), (b.anomaly === 'Shooting') * size[0]];
+  return COEF[b.position].map((c, i) => { let s = 0; for (let j = 0; j < c.length; j++) s += c[j] * x[j]; return Math.max(25, Math.min(limit[i], Math.round(s) - (varies[i] ? margin : 0))); });
 }
 export const predictCaps = b => predict(b, 0);
 export const caps = b => [...(lookup(b) ?? predictCaps(b))];

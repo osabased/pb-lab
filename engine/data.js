@@ -92,4 +92,7 @@ export const POSITIONS = {
   PF: { name: 'Power Forward', height: [79, 84], weight: [230, 290], wingspanMax: 5, weightStep: 5, anomalies: ['None', 'Shooting', 'Playmaking'], default: { height: 81, wingspan: 83, weight: 260, body: 'Normal', anomaly: 'None' } },
   C: { name: 'Center', height: [81, 87], weight: [245, 310], wingspanMax: 5, weightStep: 5, anomalies: ['None', 'Shooting', 'Playmaking', 'Agility'], default: { height: 84, wingspan: 86, weight: 275, body: 'Normal', anomaly: 'None' } },
 };
+// Some anomalies stop a badge below what the attributes would unlock. Patch notes list more, but the caps already rule those out.
+const BADGE_LIMITS = { SG: { Defense: { 'navigator': 4, 'trampoline': 3 } } };
+export const badgeLimits = body => BADGE_LIMITS[body?.position]?.[body?.anomaly] ?? null;
 export const BODIES = ['Slim', 'Narrow', 'Normal', 'Built', 'Bulky'];

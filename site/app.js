@@ -1,7 +1,7 @@
 import { ATTRS, BADGES, BADGE_GROUPS, BODIES, IDX, POSITIONS, TAKEOVERS, TIERS } from '../engine/data.js';
 import { MIN, encode, fmtHeight, meets } from '../engine/build.js';
 import { isMeasured } from '../engine/caps.js';
-import { GROUPS, changeBody, clampToCaps, derive, diff, nextStep, open, plan, setStat } from './logic.js';
+import { GROUPS, changeBody, clampToCaps, derive, diff, nextStep, open, plan, planBadge, setStat } from './logic.js';
 import { $, bodyText, h, heights, join, ratingMark, reqText, segmented, signed, takeoverName, tierTag, weightsOf } from './ui.js';
 import { initOptimizer } from './optimizer.js';
 import { initCompare } from './compare.js';
@@ -27,7 +27,8 @@ const baseFor = key => session?.key === key && Date.now() < session.until ? sess
 
 // Browsers throttle replaceState, so a drag may not write the address on every step.
 let hashTimer;
-const writeHash = () => history.replaceState(null, '', `#${encode(build)}`);
+const TUNING = 'pblab.tuning';
+const writeHash = () => { history.replaceState(null, '', `#${encode(build)}`); handOver({ now: encode(build) }); };
 function show(next, { from = next, label, notes = [], bad } = {}) {
   build = next;
   clearTimeout(hashTimer);
@@ -56,6 +57,7 @@ const undo = () => step(past, future, 'Undid'), redo = () => step(future, past, 
 function load(code, label, { quiet } = {}) {
   try {
     const { build: next, lowered } = open(code);
+    if (!quiet) leaveTuning();
     if (quiet) build = next;
     commit(next, { label, notes: lowered.length ? [`Lowered to this body's caps: ${lowered.join(', ')}.`] : [] });
     return true;
@@ -241,7 +243,7 @@ function renderStats() {
 const cells = BADGES.map((b, k) => {
   const pips = [1, 2, 3, 4, 5].map(t => preview(h('button', { class: `pip t${t}`, onclick: () => raiseTo(k, t) }, TIERS[t][0]), () => {
     if (derive(build).tiers[k] >= t) return null;
-    const p = plan(build, b.tiers[t - 1]);
+    const p = planBadge(build, b, t);
     return p.why ? { why: outOfReach(b, t, p) } : { build: { ...build, values: p.values }, label: `${b.name} ${TIERS[t]}` };
   }));
   const c = { pips, move: h('span', { class: 'move' }), req: h('p', { class: 'req' }) };
@@ -252,7 +254,7 @@ const outOfReach = (b, t, p) => `${b.name} ${TIERS[t]} is out of reach on this b
 function raiseTo(k, t) {
   const b = BADGES[k], label = `${b.name} ${TIERS[t]}`;
   if (derive(build).tiers[k] >= t) return message(`${label} is already unlocked.`, false);
-  const p = plan(build, b.tiers[t - 1]);
+  const p = planBadge(build, b, t);
   if (p.why) return message(outOfReach(b, t, p));
   commit({ ...build, values: p.values }, { label });
 }
@@ -273,7 +275,7 @@ function renderBadges() {
     const c = cells[k], now = tiers[k];
     let next = null;
     c.pips.forEach((p, j) => {
-      const t = j + 1, r = t > now ? plan(build, b.tiers[j]) : null;
+      const t = j + 1, r = t > now ? planBadge(build, b, t) : null;
       if (t === now + 1) next = r;
       p.classList.toggle('on', t <= now);
       p.classList.toggle('no', !!r?.why);
@@ -344,6 +346,10 @@ function paint(d, isPreview) {
 }
 
 // ---------- wiring ----------
+const leaveTuning = () => { try { sessionStorage.removeItem(TUNING); } catch { /* Storage is off, so nothing was handed over. */ } };
+const handedOver = () => { try { return JSON.parse(sessionStorage.getItem(TUNING)); } catch { return null; } };
+function handOver(change) { const sent = handedOver(); if (sent) try { sessionStorage.setItem(TUNING, JSON.stringify({ ...sent, ...change })); } catch { /* Same. */ } }
+$('finish').onclick = () => { handOver({ done: encode(build) }); location.href = `./#${encode(build)}`; };
 $('undo').onclick = undo;
 $('redo').onclick = redo;
 const cleared = () => ({ ...build, values: FRESH.values, equipped: undefined });
@@ -381,5 +387,6 @@ $('estimate-note').textContent = "Where a body's caps are predicted, the bar can
 render();
 paint(null);
 strip({});
-const code = fromHash();
+const code = fromHash(), sent = handedOver();
+if (sent && code !== sent.code && code !== sent.now) leaveTuning();
 if (code && load(code, 'Opened link', { quiet: true })) { past = []; renderHead(); }
