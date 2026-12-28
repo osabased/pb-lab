@@ -1,5 +1,5 @@
 import { ATTRS, BADGES, BADGE_GROUPS, IDX, POSITIONS, TIERS, TIER_POINTS, badgeLimits } from '../engine/data.js';
-import { MIN, encode, fmtHeight } from '../engine/build.js';
+import { MIN, badgeTotal, encode, fmtHeight } from '../engine/build.js';
 import { isMeasured } from '../engine/caps.js';
 import { barFill, budget, spend } from '../engine/cost.js';
 import { BADGE_EFFECTS, TAKEOVER_EFFECTS } from '../engine/effects.js';
@@ -187,6 +187,9 @@ function nameBox() {
 }
 const whyName = () => { const n = auto(); return n?.why && !state.name ? h('p', { class: 'why' }, h('b', {}, `${n.prefix}: `), `${n.why}.`) : null; };
 const topBadges = (b, n) => { const why = reasons(state.wish), pull = ([x, t]) => t * 10 + (why[x.id]?.weight ?? 0); return BADGES.map((x, k) => [x, b.equipped[k]]).filter(([, t]) => t).sort((a, c) => pull(c) - pull(a)).slice(0, n); };
+// Every unlocked badge, highest tier first, whatever the site chose to equip.
+const unlocked = b => { const { tiers } = loadout(b); return [5, 4, 3, 2, 1].map(t => [t, BADGES.filter((_, k) => tiers[k] === t)]).filter(([, xs]) => xs.length); };
+const room = b => { const { tiers, points } = loadout(b), all = badgeTotal(tiers); return all > points ? `Equipping them all takes ${all} badge points and you have ${points}.` : 'You have the badge points to equip them all.'; };
 const go = to => () => { location.hash = to; scrollTo(0, 0); };
 const show = () => { save(); answers.set(encode(state.build), structuredClone(state)); location.hash = linkOf(state.build, title()); scrollTo(0, 0); };
 
@@ -247,9 +250,10 @@ function playView() {
     w.does.length > 1 && [h('h2', {}, 'Which one or two are your thing?'), h('div', { class: 'pills' }, w.does.map(star)), box('star')],
     (w.star.length > 0 || w.does.length > 3) && gaps.length > 0 && [h('h2', {}, "You didn't mention these. Do you…"), h('ul', { class: 'gaps' }, gaps.map(g => h('li', {}, h('span', {}, `${g.label}?`), choice(`gap-${g.id}`, g.label, [['yes', 'Yes'], ['sometimes', 'Sometimes'], ['never', 'Never']], w.gaps[g.id], v => set({ gaps: { ...w.gaps, [g.id]: v } })))))],
     extras.length > 0 && [h('h2', {}, 'You also asked for'), h('div', { class: 'pills' }, extras.map(([k, t, off]) => h('button', key(k, { class: 'pill', 'aria-label': `Remove: ${t}`, onclick: off }), `${t} ×`)))]),
-  panel(state.build && [h('h3', {}, 'Best badges'), h('div', { class: 'best' }, topBadges(state.build, 6).map(([x, t]) => h('span', { class: `t${t}`, title: `${TIERS[t]}. ${BADGE_EFFECTS[x.id] ?? ''}` }, x.name))),
+  panel(state.build && [
     missed.length ? h('p', { class: 'low' }, h('b', {}, "Not at Diamond: "), `${list(missed)}.`) : null, forced,
-    low.length ? h('p', { class: 'low' }, h('b', {}, 'Low to pay for it: '), `${list(low)}.`) : null, h('button', key('next', { class: 'go', onclick: go('tune') }), 'Make it mine')])),
+    low.length ? h('p', { class: 'low' }, h('b', {}, 'Low to pay for it: '), `${list(low)}.`) : null, h('button', key('next', { class: 'go', onclick: go('tune') }), 'Make it mine'),
+    h('h3', {}, 'Every badge it unlocks'), h('p', { class: 'why' }, room(state.build)), unlocked(state.build).map(([t, xs]) => [h('h4', { class: `t${t}` }, h('span', { class: 'tier' }, TIERS[t])), h('ul', { class: 'best' }, xs.map(x => h('li', { class: `t${t}`, title: BADGE_EFFECTS[x.id] ?? '' }, x.name)))])])),
   dock('Next', go('tune'))];
 }
 
@@ -303,7 +307,7 @@ function tradeBox() {
   const { id } = trade, a = state.build, b = { ...trade.r.build, equipped: trade.r.equipped }, moves = ATTRS.map((x, i) => ({ name: x.name, id: x.id, from: a.values[i], to: b.values[i], d: b.values[i] - a.values[i] })).filter(m => Math.abs(m.d) >= 3 || (m.id === trade.id && m.d));
   const asked = m => m.id === trade.id ? 1000 : 0, line = (m, c) => h('p', { class: c }, `${m.name} ${m.from} to ${m.to}`);
   const already = unserved(state.wish, a.equipped), under = unserved(trade.wish, b.equipped).filter(x => !already.includes(x)).map(x => PLAY[x].label);
-  const { gained, lost } = diffTiers(a.equipped, b.equipped), named = xs => xs.sort((x, y) => Math.abs(y.to - y.from) - Math.abs(x.to - x.from)).slice(0, 3).map(x => `${badgeById[x.id].name} ${x.to ? TIERS[x.to] : 'gone'}`);
+  const { gained, lost } = diffTiers(loadout(a).tiers, loadout(b).tiers), named = xs => xs.sort((x, y) => Math.abs(y.to - y.from) - Math.abs(x.to - x.from)).slice(0, 3).map(x => `${badgeById[x.id].name} ${x.to ? TIERS[x.to] : 'gone'}`);
   const why = reasons(state.wish), mine = xs => { const own = xs.filter(x => why[x.id] || state.wish.keep.includes(x.id)); return own.length ? own : xs; };
   return h('div', { class: 'trade', role: 'status' }, h('b', {}, `Here's the trade`),
     [['Position', POSITIONS[a.position].name, POSITIONS[b.position].name], ['Height', fmtHeight(a.height), fmtHeight(b.height)], ['Wingspan', fmtHeight(a.wingspan), fmtHeight(b.wingspan)], ['Weight', `${a.weight} lb`, `${b.weight} lb`], ['Body type', a.body, b.body], ['Anomaly', a.anomaly, b.anomaly]].filter(([, from, to]) => from !== to).map(([t, from, to]) => h('p', {}, `${t} ${from} to ${to}`)),
@@ -317,19 +321,26 @@ function tuneView() {
   const offers = buys.filter(x => x.to > 1 && BADGE_EFFECTS[x.id] && ratingWeight(x.id) >= 1 && !w.drop.includes(x.id)).sort((x, y) => (why[y.id]?.weight ?? 0) - (why[x.id]?.weight ?? 0) || y.cost - x.cost).slice(0, 3);
   const row = ([x, t]) => {
     const { k } = badgeById[x.id], extra = knows && !why[x.id] && !w.keep.includes(x.id);
-    return h('li', { class: `t${t}` }, h('div', {}, h('b', {}, x.name), h('em', {}, TIERS[t]), extra && [' ', h('span', { class: 'tag' }, 'Extra, from leftover points')], h('p', {}, BADGE_EFFECTS[x.id] ?? 'Nobody has found what this one does.')),
+    return h('li', { class: `t${t}` }, h('div', {}, h('b', {}, x.name), h('em', {}, TIERS[t]), tiers[k] > t && h('span', { class: 'dim' }, `, unlocked to ${TIERS[tiers[k]]}`), extra && [' ', h('span', { class: 'tag' }, 'Extra, from leftover points')], h('p', {}, BADGE_EFFECTS[x.id] ?? 'Nobody has found what this one does.')),
       h('div', { class: 'ctl' }, h('button', key(`down-${x.id}`, { 'aria-label': `Lower ${x.name}`, disabled: busy || t < 2, onclick: () => { wear(k, t - 1); state.lowered = true; gone = rowNote = null; $('toast').replaceChildren(); save(); render(); } }), '−'), h('button', key(`up-${x.id}`, { 'aria-label': `Raise ${x.name}`, disabled: busy || t > 4, onclick: () => tryRaise(k) }), '+'), h('button', key(`drop-${x.id}`, { class: 'drop', disabled: busy, 'aria-label': extra ? `Swap ${x.name}` : `Don't need ${x.name}`, onclick: () => drop(k) }), extra ? 'Swap it' : "Don't need it")),
       rowNote?.k === k && h('p', { class: 'note', role: 'status' }, rowNote.text));
   };
-  const spare = BADGES.map((x, k) => ({ x, k, buy: buys.find(y => y.id === x.id) })).filter(({ k }) => tiers[k] && !b.equipped[k]);
-  const add = h('select', key('add', { disabled: busy, 'aria-label': 'Add a badge', onchange: () => { const s = spare.find(y => y.x.id === add.value); if (s?.buy) raise(s.k, s.buy.to); } }), h('option', { value: '' }, 'Add a badge'), spare.map(({ x, buy }) => h('option', { value: x.id, disabled: !buy }, buy ? `${x.name}, ${TIERS[buy.to]}` : `${x.name}, not enough points`)));
+  const spare = unlocked(b).flatMap(([t, xs]) => xs.map(x => ({ x, t, k: badgeById[x.id].k, buy: buys.find(y => y.id === x.id) }))).filter(({ k }) => !b.equipped[k]);
+  const equip = ({ x, t, k, buy }) => {
+    if (!buy) { rowNote = { k, text: `You have no badge points left. Lower or drop an equipped badge to make room for ${x.name}.` }; return render(); }
+    raise(k, buy.to); toast(`${x.name} is equipped${buy.to < t ? ` at ${TIERS[buy.to]}, which is what you can afford` : ''}.`);
+    document.querySelector(`[data-key="drop-${x.id}"]`)?.focus({ preventScroll: true });
+  };
+  const more = spare.map(s => h('li', { class: `t${s.t}` }, h('div', {}, h('b', {}, s.x.name), h('em', {}, TIERS[s.t]), h('span', { class: 'dim' }, `, ${TIER_POINTS[s.t]} point${TIER_POINTS[s.t] === 1 ? '' : 's'}`), h('p', {}, BADGE_EFFECTS[s.x.id] ?? 'Nobody has found what this one does.')),
+    h('div', { class: 'ctl' }, h('button', key(`equip-${s.x.id}`, { class: 'drop', disabled: busy, 'aria-label': `Equip ${s.x.name}`, onclick: () => equip(s) }), s.buy && s.buy.to < s.t ? `Equip at ${TIERS[s.buy.to]}` : 'Equip')),
+    rowNote?.k === s.k && h('p', { class: 'note', role: 'status' }, rowNote.text)));
   const rows = topBadges(b, 99).map(row), refund = free > 0 && offers.length > 0 && h('div', { class: 'refund' }, h('p', {}, gone && h('b', {}, `${gone.name} is gone. `), `You have ${free} badge point${free === 1 ? '' : 's'} to spend:`),
     h('div', { class: 'offers' }, offers.map(o => h('button', key(`offer-${o.id}`, { disabled: busy, onclick: () => { gone = null; raise(badgeById[o.id].k, o.to); } }), h('b', {}, `${badgeById[o.id].name}, ${TIERS[o.to]}`), h('span', {}, why[o.id]?.you ?? BADGE_EFFECTS[o.id]))), gone && h('button', key('undo-drop', { class: 'back', onclick: gone.undo }), `Keep ${gone.name}`)));
   return [h('div', { class: 'split' }, h('div', {},
     h('h1', {}, 'Keep what fits you'), h('p', { class: 'sub' }, "Drop badges you won't use and spend the points on ones you will."), busy && h('p', { class: 'warn', role: 'status' }, 'Finishing your build. This takes a few seconds.'),
     !gone && refund,
-    h('h2', {}, 'Your badges'), h('ul', { class: 'badges' }, gone && refund ? rows.toSpliced(gone.at, 0, h('li', { class: 'slot' }, refund)) : rows),
-    spare.length ? h('div', { class: 'add' }, add, h('span', { class: 'dim' }, `${free} badge point${free === 1 ? '' : 's'} left`)) : null,
+    h('h2', {}, 'Equipped'), h('ul', { class: 'badges' }, gone && refund ? rows.toSpliced(gone.at, 0, h('li', { class: 'slot' }, refund)) : rows),
+    spare.length ? [h('h2', {}, 'Also unlocked'), h('p', { class: 'dim' }, `Equip any of these instead. You have ${free} badge point${free === 1 ? '' : 's'} left.`), h('ul', { class: 'badges rest' }, more)] : null,
     h('p', { class: 'sub' }, h('a', { href: '#play', onclick: go('play') }, 'Back to how you play'))),
   panel(h('h3', {}, 'I want more…'), h('div', { class: 'more' }, MORE.map(([id, t]) => { const b = pick(`more-${id}`, trade?.id === id, '', t, () => ask(id, t)); b.disabled = busy; return b; })), tradeBox(), h('button', key('done', { class: 'go', disabled: busy, onclick: show }), busy ? 'Finishing your build' : 'Show my build'))),
   dock('Done', show)];
@@ -353,7 +364,7 @@ function buildView() {
     opened?.lowered.length && `Lowered to fit this body: ${opened.lowered.join(', ')}.`, opened?.suggested && "This link didn't include badges, so these are a suggestion.",
     !isMeasured(b) && "This body's limits are predicted, not read from the game. Before you spend anything, check in game that the bar reads 99.",
     atCap(b).length && `Check first in game: ${atCap(b).map(id => `${ATTRS[IDX[id]].name} ${b.values[IDX[id]]}`).join(', ')}.`].filter(Boolean);
-  const tiers = [5, 4, 3, 2, 1].map(t => [t, BADGES.filter((_, k) => b.equipped[k] === t)]).filter(([, xs]) => xs.length);
+  const worn = x => b.equipped[badgeById[x.id].k], tiers = unlocked(b).map(([t, xs]) => [t, xs.toSorted((x, y) => worn(y) - worn(x))]);
   return [h('div', { class: 'hero' }, h('div', {}, h('h1', {}, title()), n?.why && title().startsWith(n.prefix) ? h('p', { class: 'why' }, h('b', {}, `${n.prefix}: `), `${n.why}.`) : null),
     h('div', { class: 'acts' }, h('button', key('copy', { class: 'go', onclick: copy }), 'Copy link'), h('button', key('change', { onclick: change }), 'Change it'), h('button', key('save', { disabled: saved, onclick: keep }), saved ? 'Saved' : 'Save'), h('a', { class: 'btn', href: `finetune.html#${encode(b)}`, onclick: () => { save(); try { sessionStorage.setItem(TUNING, JSON.stringify({ code: encode(b), wish: w, name: state.name, own: state.own })); } catch { /* Without it the edited build opens like any other link. */ } } }, 'Fine-tune'))),
   alerts.map(t => h('p', { class: 'alert' }, t)),
@@ -361,7 +372,7 @@ function buildView() {
     h('div', {}, h('div', { class: 'sum' }, h('div', {}, h('h2', { class: 'gain' }, 'Good at'), h('ul', {}, good.length ? good.map(a => h('li', {}, `${a.name} ${a.value}`)) : h('li', {}, 'Nothing stands out yet'))), h('div', {}, h('h2', { class: 'loss' }, 'Weak at'), h('ul', {}, weak.length ? weak.map(a => h('li', {}, `${a.name} ${a.value}`)) : h('li', {}, 'No big holes')))),
       h('h2', {}, 'What to pick in the game'), h('ul', { class: 'body' }, [['Position', POSITIONS[b.position].name], ['Height', fmtHeight(b.height)], ['Wingspan', fmtHeight(b.wingspan)], ['Weight', `${b.weight} lb`], ['Body type', b.body], ...(b.anomaly === 'None' ? [] : [['Anomaly', b.anomaly]])].map(([t, v]) => h('li', {}, h('span', {}, t), h('b', {}, v)))),
       h('h2', {}, 'Takeover to use'), h('p', {}, h('b', {}, main.name)), h('p', { class: 'dim' }, TAKEOVER_EFFECTS[main.id]), others.length ? h('p', { class: 'why' }, `Also open: ${list(others.map(t => t.name))}.`) : null,
-      h('h2', {}, 'Badges to equip'), h('p', { class: 'dim' }, "The game doesn't read this link, so equip these yourself."), tiers.map(([t, xs]) => [h('h3', { class: `t${t}` }, h('span', { class: 'tier' }, TIERS[t])), h('ul', { class: 'wear' }, xs.map(x => h('li', {}, h('b', {}, x.name), h('span', { class: 'dim' }, BADGE_EFFECTS[x.id] ?? 'Nobody has found what this one does.'))))]),
+      h('h2', {}, 'Every badge it unlocks'), h('p', { class: 'dim' }, `${room(b)} The marked ones are equipped here. The game doesn't read this link, so equip yours there too.`), tiers.map(([t, xs]) => [h('h3', { class: `t${t}` }, h('span', { class: 'tier' }, TIERS[t])), h('ul', { class: 'wear' }, xs.map(x => h('li', {}, h('div', {}, h('b', {}, x.name), worn(x) ? h('span', { class: 'tag worn' }, worn(x) < t ? `Equipped at ${TIERS[worn(x)]}` : 'Equipped') : null), h('span', { class: 'dim' }, BADGE_EFFECTS[x.id] ?? 'Nobody has found what this one does.'))))]),
       h('h2', {}, 'Attributes'), h('div', { class: 'stats' }, GROUPS.map(g => [h('h3', { class: g }, g), h('ul', { class: g }, ATTRS.map((a, i) => a.group === g ? h('li', {}, h('span', {}, a.name), h('i', {}, h('u', { style: `width:${b.values[i]}%` })), h('b', {}, String(b.values[i]))) : null))]))))];
 }
 async function copy() {
@@ -384,11 +395,14 @@ function buildsView() {
 
 // ---------- pages ----------
 const VIEWS = { play: playView, tune: tuneView, build: buildView, builds: buildsView };
+// A panel taller than the window sticks once its end is in view, so all of it can be read.
+const stick = () => { const p = $('panel'); if (p) p.style.top = `${Math.min(16, innerHeight - p.offsetHeight - 16)}px`; };
 function render() {
   if ((view === 'tune' || view === 'build') && !state.build) { view = 'play'; history.replaceState(null, '', '#play'); }
   const old = document.activeElement, id = old?.dataset?.key, caret = old?.matches?.('textarea') ? [old.value, old.selectionStart, old.selectionEnd] : null;
   if (view === 'play') checkFit();
   $('main').replaceChildren(...VIEWS[view]().flat(9).filter(Boolean));
+  stick();
   document.title = `${view === 'build' ? title() : { play: 'How you play', tune: 'Make it yours', builds: 'My builds' }[view]}: PB Lab`;
   const again = id && document.querySelector(`[data-key="${CSS.escape(id)}"]`);
   if (again) { again.focus({ preventScroll: true }); if (caret) { again.value = caret[0]; again.setSelectionRange(caret[1], caret[2]); } }
@@ -432,6 +446,7 @@ function route() {
 loadDraft();
 $('over').onclick = () => { act('Started over.', () => { settle(); side.cancel(); state = blank(); trade = gone = rowNote = problem = null; broken = unfinished = false; }); save(); if (view === 'play') render(); else location.hash = 'play'; };
 addEventListener('hashchange', route);
+addEventListener('resize', stick);
 // A page brought back by the browser's Back button still remembers an older draft.
 addEventListener('pageshow', e => {
   if (!e.persisted || !state.own || store.get('player', null)?.link === (state.build && linkOf(state.build, title()))) return;
